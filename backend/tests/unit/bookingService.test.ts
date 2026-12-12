@@ -156,6 +156,7 @@ describe('BookingService', () => {
       const karim = world.authUser(world.users.karim);
 
       const confirmed = await world.bookingService.confirm(karim, booking.id);
+      world.clock.now = new Date(booking.startsAt.getTime() + 3600000);
       const completed = await world.bookingService.complete(karim, booking.id);
 
       expect(confirmed.status).toBe('CONFIRMED');

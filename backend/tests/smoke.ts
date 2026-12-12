@@ -1,0 +1,52 @@
+// Dependency-free smoke check of the actual booking service using in-memory repositories.
+import assert from 'node:assert/strict';
+import { BookingService } from '../src/services/bookingService';
+import { CatalogService } from '../src/services/catalogService';
+import { EnvFeatureFlags } from '../src/config/featureFlags';
+import { ConflictError, ForbiddenError, SlotAlreadyBookedError } from '../src/domain/errors';
+import { Service, Slot, User } from '../src/domain/types';
+import { FakeFeatureFlags, InMemoryBookingRepository, InMemoryServiceRepository, InMemorySlotRepository, RecordingEventPublisher } from './support/inMemory';
+
+async function main() {
+  const customer:User={id:1,role:'CUSTOMER',name:'Customer',email:'customer@test.local',passwordHash:'unused'};
+  const other:User={id:2,role:'CUSTOMER',name:'Other',email:'other@test.local',passwordHash:'unused'};
+  const barber:User={id:3,role:'STAFF',name:'Barber',email:'barber@test.local',passwordHash:'unused'};
+  const service:Service={id:1,name:'Haircut',basePrice:25,durationMinutes:30,active:true};
+  let now=new Date('2027-01-01T10:00:00Z');
+  const slots:Slot[]=[{id:1,serviceId:1,startsAt:new Date('2027-01-02T10:00:00Z'),assignedStaffId:3,staffName:'Barber'},{id:2,serviceId:1,startsAt:new Date('2027-01-03T10:00:00Z'),assignedStaffId:3,staffName:'Barber'}];
+  const services=new InMemoryServiceRepository([service]);
+  const bookings=new InMemoryBookingRepository(services,slots,[customer,other,barber]);
+  const availability=new InMemorySlotRepository(slots,()=>bookings.bookings);
+  const flags=new FakeFeatureFlags();const events=new RecordingEventPublisher();
+  const workflow=new BookingService(bookings,services,availability,flags,events,()=>now);
+  const catalog=new CatalogService(services,availability,()=>now);
+  assert.equal((await catalog.listFreeSlots(1)).slots.length,2);
+  const input={serviceId:1,slotId:1};
+  const booking=await workflow.create(customer,input);
+  assert.equal(booking.status,'PENDING');assert.equal(booking.price,25);
+  assert.equal((await catalog.listFreeSlots(1)).slots.length,1);
+  await assert.rejects(workflow.create(other,input),SlotAlreadyBookedError);
+  await assert.rejects(workflow.cancel(other,booking.id),ForbiddenError);
+  assert.equal((await workflow.confirm(barber,booking.id)).status,'CONFIRMED');
+  await assert.rejects(workflow.complete(barber,booking.id),ConflictError);
+  assert.equal((await workflow.listFor(barber,{from:new Date('2027-01-02'),to:new Date('2027-01-03')})).length,1);
+  assert.equal((await workflow.listFor(barber,{from:new Date('2027-01-03'),to:new Date('2027-01-04')})).length,0);
+  service.basePrice=40;
+  assert.equal((await workflow.getById(customer,booking.id)).price,25);
+  assert.equal((await workflow.cancel(customer,booking.id)).status,'CANCELLED');
+  assert.equal((await catalog.listFreeSlots(1)).slots.length,2);
+  flags.set('AUTO_CONFIRM',true);
+  const rebooked=await workflow.create(other,input);assert.equal(rebooked.status,'CONFIRMED');assert.equal(rebooked.price,40);
+  now=new Date('2027-01-02T11:00:00Z');
+  await assert.rejects(workflow.cancel(other,rebooked.id),ConflictError);
+  assert.equal((await workflow.complete(barber,rebooked.id)).status,'COMPLETED');
+  await assert.rejects(workflow.complete(barber,rebooked.id),ConflictError);
+  await assert.rejects(workflow.create(customer,input),ConflictError);
+  assert.equal(events.events.length,5);
+  assert.equal(new Set(events.events.map(e=>e.eventId)).size,5);
+  assert.equal(new EnvFeatureFlags(()=>{throw Error('unreadable');}).isEnabled('AUTO_CONFIRM'),false);
+  assert.equal(new EnvFeatureFlags(()=>undefined).isEnabled('AUTO_CONFIRM'),false);
+  assert.equal(new EnvFeatureFlags(()=> 'true').isEnabled('AUTO_CONFIRM'),true);
+  console.log('PASS: booking workflow, slot release, duplicate rejection, ownership, price snapshot, daily filter, early completion rejection, status events and feature flag fallback (in-memory smoke check).');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

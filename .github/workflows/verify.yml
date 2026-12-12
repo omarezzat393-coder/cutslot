@@ -1,0 +1,62 @@
+name: CutSlot verification
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cutslot
+          POSTGRES_PASSWORD: cutslot
+          POSTGRES_DB: cutslot
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U cutslot" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://cutslot:cutslot@localhost:5432/cutslot
+      TEST_DATABASE_URL: postgres://cutslot:cutslot@localhost:5432/cutslot_test
+      JWT_SECRET: local-ci-only-not-a-production-secret
+      FEATURE_AUTO_CONFIRM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Install backend and frontend
+        run: npm ci --prefix backend && npm ci --prefix frontend
+      - name: Create separate integration test database
+        run: docker exec ${{ job.services.postgres.id }} psql -U cutslot -d cutslot -c 'CREATE DATABASE cutslot_test;'
+      - name: Unit tests, API tests, coverage and type checking
+        run: npm run typecheck --prefix backend && npm run test:coverage --prefix backend
+      - name: PostgreSQL integration tests
+        run: npm run test:integration --prefix backend
+      - name: Frontend build
+        run: npm run build --prefix frontend
+      - name: Seed demo and start application
+        run: |
+          npm run db:seed --prefix backend
+          npm run start --prefix backend > backend.log 2>&1 &
+          npm run dev --prefix frontend -- --host 127.0.0.1 > frontend.log 2>&1 &
+          for i in {1..60}; do if curl -fsS http://localhost:3000/health && curl -fsS http://localhost:5173 > /dev/null; then exit 0; fi; sleep 1; done
+          cat backend.log frontend.log
+          exit 1
+      - name: Cypress browser tests
+        run: npm run test:e2e --prefix frontend
+      - uses: grafana/setup-k6-action@v1
+      - name: k6 performance acceptance test
+        run: k6 run --summary-export=k6-summary.json tests/performance/slots.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-evidence
+          if-no-files-found: warn
+          path: |
+            backend/coverage/
+            frontend/cypress/screenshots/
+            k6-summary.json
+            backend.log
+            frontend.log

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE availability_slots ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
 -- BR1: a slot can have at most one ACTIVE booking.
 -- The index is partial so that a cancelled booking releases its slot for someone else.
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_booking_per_slot
@@ -44,3 +47,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_active_booking_per_slot
 
 CREATE INDEX IF NOT EXISTS slots_by_service_and_time ON availability_slots (service_id, starts_at);
 CREATE INDEX IF NOT EXISTS bookings_by_user ON bookings (user_id);
+
+-- Transactional notification outbox. Each recipient acknowledges the same unique event ID.
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+  event_id UUID NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  payload JSONB NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(event_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS notification_due ON notification_deliveries(next_attempt_at);

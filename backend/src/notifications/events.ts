@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Booking, BookingStatus } from '../domain/types';
 
+export const persistedEvent = Symbol('persistedBookingEvent');
+
 export interface BookingStatusChangedEvent {
   /** Unique per event. Receivers use it to ignore a message that is delivered twice. */
   eventId: string;
@@ -27,6 +29,8 @@ export function bookingStatusChanged(
   previousStatus: BookingStatus | null,
   occurredAt: Date,
 ): BookingStatusChangedEvent {
+  const saved = (booking as Booking & { [persistedEvent]?: BookingStatusChangedEvent })[persistedEvent];
+  if (saved) return saved;
   return {
     eventId: randomUUID(),
     type: 'booking.status_changed',

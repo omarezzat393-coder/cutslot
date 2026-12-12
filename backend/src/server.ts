@@ -1,9 +1,12 @@
 import { createServer } from 'node:http';
 import { createApp } from './app';
+import { PgAdminRepository } from './repositories/pg/pgAdminRepository';
+import { AdminService } from './services/adminService';
 import { loadConfig } from './config/env';
 import { EnvFeatureFlags } from './config/featureFlags';
 import { applySchema, createPool } from './db/pool';
 import { InProcessEventBus } from './notifications/eventBus';
+import { PgDeliveryStore } from './notifications/outbox';
 import { WebSocketNotifier } from './notifications/webSocketNotifier';
 import { PgBookingRepository } from './repositories/pg/pgBookingRepository';
 import { PgServiceRepository } from './repositories/pg/pgServiceRepository';
@@ -37,9 +40,11 @@ async function main(): Promise<void> {
   const bookingService = new BookingService(bookings, services, slots, new EnvFeatureFlags(), eventBus);
 
   // Presentation layer: REST API + WebSocket notifications on the same port
-  const app = createApp({ authService, tokenService, catalogService, bookingService });
+  const adminService = new AdminService(new PgAdminRepository(pool));
+  const isActiveUser = users.isActive.bind(users);
+  const app = createApp({ authService, tokenService, catalogService, bookingService, adminService, isActiveUser });
   const server = createServer(app);
-  const notifier = new WebSocketNotifier(server, tokenService);
+  const notifier = new WebSocketNotifier(server, tokenService, new PgDeliveryStore(pool), isActiveUser);
   eventBus.subscribe(notifier.handle);
 
   server.listen(config.port, () => {

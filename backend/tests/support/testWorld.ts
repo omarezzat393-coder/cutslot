@@ -1,4 +1,6 @@
 import bcrypt from 'bcryptjs';
+import { AdminService } from '../../src/services/adminService';
+import { mockAdminRepository } from './adminMock';
 import { createApp } from '../../src/app';
 import { Service, Slot, User } from '../../src/domain/types';
 import { AuthService } from '../../src/services/authService';
@@ -63,13 +65,19 @@ export function createTestWorld() {
   const authService = new AuthService(new InMemoryUserRepository(users), tokenService);
   const catalogService = new CatalogService(serviceRepository, slotRepository, now);
   const bookingService = new BookingService(bookingRepository, serviceRepository, slotRepository, flags, events, now);
-  const app = createApp({ authService, tokenService, catalogService, bookingService });
+  const adminRepository = mockAdminRepository();
+  const adminService = new AdminService(adminRepository, now);
+  const app = createApp({ authService, tokenService, catalogService, bookingService, adminService });
 
   const authUser = (user: User) => ({ id: user.id, role: user.role });
   const tokenFor = (user: User) => tokenService.sign(authUser(user));
 
   return {
     app,
+    adminRepository,
+    catalogService,
+    tokenService,
+    authService,
     clock,
     users: { omar, sara, karim, youssef, admin },
     services: { haircut, paused },

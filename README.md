@@ -1,179 +1,167 @@
-# CutSlot - Barbershop Booking Platform
+# CutSlot — Barbershop Booking Platform
 
-Milestone 2 (working beta) for Software Construction & Testing, Winter 2026. Team E7na.
+Milestone-aligned edition of the existing luxury redesign. Team E7na · Software Construction & Testing · Winter 2026.
 
-Customers book barbershop slots, barbers confirm and complete them, an admin manages services.
-Layered architecture as chosen in Milestone 1: Node.js + Express + TypeScript, PostgreSQL, React.
+The app has three roles (customer, barber and administrator), a React front end, Express/TypeScript REST API, PostgreSQL and WebSocket notifications. The original black-and-gold design is preserved. No payment, reviews, loyalty points or multi-branch features are included (outside Milestone 1 scope).
 
-## 1. Run it
+## 1. Run on Windows or macOS/Linux
 
-You need **Node.js 20 or newer** and **Docker Desktop** (for the database).
-If you already have PostgreSQL 16 installed, skip step 1 and create a user `cutslot`
-(password `cutslot`) with two databases, `cutslot` and `cutslot_test`.
+Requirements: Node.js 20+ (22 recommended), Docker Desktop running, and internet access on the first dependency installation. PostgreSQL 16 may be used instead of Docker if you create `cutslot` and `cutslot_test` databases and set the connection strings.
 
-Open a terminal in the project folder and run these one by one:
+Extract the ZIP, open the `cutslot` folder in VS Code, and open a terminal there.
 
-```bash
-# 1. Start the database
+```powershell
 docker compose up -d
-
-# 2. Backend
 cd backend
-npm install
-cp .env.example .env        # Windows cmd: copy .env.example .env
-npm run db:seed             # creates the tables and the demo data
-npm run dev                 # API on http://localhost:3000
+npm ci
+Copy-Item .env.example .env
+npm run db:seed
+npm run dev
 ```
 
-Open a **second** terminal:
+On macOS/Linux use `cp .env.example .env` instead of `Copy-Item`. In Windows Command Prompt use `copy .env.example .env`. If `.env` already exists, preserve it and check the variables instead of overwriting it. The seed command is **destructive to local demo data**. To keep existing data, use `npm run db:migrate` instead; migration adds the new columns and outbox without wiping the existing bookings. Make a database backup first.
 
-```bash
-# 3. Front end
+In a second terminal, from the `cutslot` folder:
+
+```sh
 cd frontend
-npm install
-npm run dev                 # opens on http://localhost:5173
+npm ci
+npm run dev
 ```
 
-Go to http://localhost:5173.
+Open http://localhost:5173. Backend runs on http://localhost:3000. The Vite proxy handles REST `/api` and WebSocket `/ws`. This is a local development/demo configuration, not a production deployment. Change the sample JWT secret and database password for real deployments; use HTTPS/WSS and protected database access.
 
 ### Demo accounts
 
-All use the password `Password123!` (local demo data only).
+All demo accounts have password `Password123!` (not for production).
 
-| Role     | Email                 |
-|----------|-----------------------|
-| Customer | omar@cutslot.test     |
-| Customer | sara@cutslot.test     |
-| Barber   | karim@cutslot.test    |
-| Barber   | youssef@cutslot.test  |
-| Admin    | admin@cutslot.test    |
-
-`npm run db:seed` wipes and recreates the demo data, so run it again before a demo to start clean.
-
-## 2. Demo script for the evaluation
-
-Use two browser windows side by side (one normal, one private/incognito).
-
-1. **Happy path.** Window A: sign in as `omar@cutslot.test`. Choose *Haircut*, click a slot. The booking appears under *My bookings* as PENDING and the slot disappears from the list.
-2. **Notification.** Note which barber the slot was with. Window B: sign in as that barber. The booking is on their schedule. Click **Confirm**. Window A shows a *Live updates* entry and the status changes to CONFIRMED without a refresh.
-3. **Second role.** In window B click **Complete**. Window A updates again.
-4. **403, ownership rule.** In window A, cancel is offered only for your own bookings. To show the API itself refuses, run the security tests (section 3) or call `GET /bookings/<id>` with Sara's token: 403.
-5. **401.** `curl http://localhost:3000/bookings` returns 401 with the standard error body.
-6. **Feature flag.** Stop the backend, set `FEATURE_AUTO_CONFIRM=true` in `backend/.env`, start it again. A new booking is now CONFIRMED immediately. Remove the line entirely and it falls back to PENDING (safe default).
-7. **Admin.** Sign in as `admin@cutslot.test`, deactivate a service. Customers no longer see it and cannot book it.
-
-## 3. Tests
-
-```bash
-cd backend
-npm test                    # 51 unit + API tests, no database needed
-npm run test:integration    # 3 tests against real PostgreSQL (uses cutslot_test)
-npm run typecheck
-```
-
-| Test file | What it proves | Traces to |
-|---|---|---|
-| `tests/unit/bookingStatus.test.ts` | Allowed and forbidden status changes | BR3 |
-| `tests/unit/bookingService.test.ts` | Booking, cancelling, confirming, completing and their rules | FR2, FR3, FR4, BR1-BR6 |
-| `tests/unit/featureFlags.test.ts` | ON, OFF, and safe default when missing or unreadable | Feature flag |
-| `tests/api/security.test.ts` | Login, 401 without/with forged token, 403 for role and ownership | NFR1, BR4 |
-| `tests/api/bookingFlow.test.ts` | Whole happy path over HTTP, 400/404/409 cases | FR1, FR2, FR3 |
-| `tests/integration/doubleBooking.test.ts` | 10 simultaneous requests, exactly 1 booking; cancel releases the slot | NFR3, BR1 |
-
-## 4. Architecture: where each layer lives
-
-```
-backend/src
-├── controllers/     Presentation layer. HTTP in, HTTP out. No rules, no SQL.
-├── middleware/      Authentication (401), roles (403), validation (400), error format.
-├── services/        Business layer. Booking workflow and all business rules.
-├── domain/          Types, status transition table, error classes.
-├── repositories/    Data access layer. interfaces.ts + PostgreSQL implementations in pg/.
-├── notifications/   Event bus and WebSocket notifier.
-├── config/          Environment settings and the feature flag.
-├── db/              Schema, migration and seed scripts.
-├── app.ts           Builds the Express app from services.
-└── server.ts        Composition root: wires the layers together and starts the server.
-frontend/src         React single-page app (login, customer, barber and admin screens).
-```
-
-A request flows one way: **controller -> service -> repository -> PostgreSQL**. Controllers never
-import a repository and never contain SQL (NFR4).
-
-### API
-
-| Method and path | Who | Purpose |
-|---|---|---|
-| `POST /auth/login` | anyone | Returns a JWT |
-| `GET /services` | logged in | Active services (admin sees all) |
-| `GET /services/:id/slots` | logged in | Free future slots of an active service |
-| `PATCH /services/:id` | admin | `{ "active": false }` deactivates a service |
-| `POST /bookings` | customer | Book a slot |
-| `GET /bookings` | logged in | Customer: own. Barber: assigned. Admin: all |
-| `GET /bookings/:id` | owner, assigned barber, admin | One booking |
-| `PATCH /bookings/:id/cancel` | owning customer | Cancel and release the slot |
-| `PATCH /bookings/:id/confirm` | assigned barber, admin | PENDING -> CONFIRMED |
-| `PATCH /bookings/:id/complete` | assigned barber, admin | CONFIRMED -> COMPLETED |
-
-Every error has the shape `{"status":"error","error":"CONFLICT","message":"..."}`.
-The first five Milestone 1 endpoints are unchanged; the others were added to cover FR3 and FR4.
-
-## 5. Milestone 2 checklist: where to point the evaluator
-
-| Requirement | Where |
+| Role | Email |
 |---|---|
-| Happy path end to end | Demo steps 1-3; `tests/api/bookingFlow.test.ts` |
-| Login with two roles | Three roles. `services/authService.ts`, `services/tokenService.ts` |
-| Secure password storage | bcrypt hashes only (`db/seed.ts`, `authService.ts`) |
-| Protected endpoint, 401 and 403 | `middleware/auth.ts`, `services/bookingPolicy.ts`, `tests/api/security.test.ts` |
-| Notification / async mechanism | `notifications/eventBus.ts`, `notifications/webSocketNotifier.ts`, front end `hooks/useNotifications.ts` |
-| SOLID and separation of concerns | Section 6 |
-| Imperative and declarative styles | Section 7 |
-| Follows the Milestone 1 architecture | Section 4 |
+| Customer | omar@cutslot.test |
+| Customer | sara@cutslot.test |
+| Barber | karim@cutslot.test |
+| Barber | youssef@cutslot.test |
+| Admin | admin@cutslot.test |
 
-## 6. SOLID, with one concrete example each
+## 2. Demo walkthrough
 
-- **Single responsibility.** `bookingPolicy.ts` only answers "who may do this?"; `bookingStatus.ts` only answers "is this status change allowed?"; `BookingService` runs the workflow.
-- **Open/closed.** A new notification channel (for example email) subscribes to the event bus; `BookingService` is not edited.
-- **Liskov substitution.** The tests run the real services against `InMemoryBookingRepository` instead of `PgBookingRepository` and nothing else changes.
-- **Interface segregation.** Four small repository interfaces in `repositories/interfaces.ts`; `AuthService` depends only on `UserRepository`.
-- **Dependency inversion.** Services receive interfaces through their constructors. Only `server.ts` names the PostgreSQL classes.
+1. Sign in as Omar, choose Haircut and a future slot. It becomes PENDING and is no longer available to other customers. If `FEATURE_AUTO_CONFIRM=true`, it starts as CONFIRMED instead. Missing, invalid or unreadable flag defaults to OFF.
+2. In a separate incognito window, sign in as the assigned barber, choose the appointment date or **Show all dates**, and confirm. Omar receives a live notification and the booking table updates. Sign Omar out before confirmation to demonstrate queued delivery upon his next login.
+3. For completion, Karim has one historical CONFIRMED booking for Sara in the seed. Select **Show all dates** and complete it. A future appointment cannot be completed before it starts; the barber marks completion after the visit. The seed fixture is not a public API bypass.
+4. Omar may cancel his own future PENDING or CONFIRMED appointment; the slot is released. Completed/cancelled or already-started bookings cannot be cancelled. Another customer's booking returns 403.
+5. Sign in as admin: create/edit a service, create/edit a barber and password, add an availability slot assigned to that barber. Sign in as the new barber using the credentials you created. Deactivate services or staff and observe that their slots are no longer bookable. Do not deactivate a barber with unresolved active bookings.
+6. Admins may edit or delete unused slots. A slot with booking history cannot be rescheduled or deleted (preserves history). Services and staff are deactivated instead of physically deleted.
 
-Design patterns already present (to be justified fully in Milestone 3): **Repository**, **Observer** (event bus), dependency injection.
+All protected operations require a valid Bearer JWT. Missing/invalid token returns 401, a forbidden role/ownership returns 403. All application errors use `{ "status":"error", "error":"CONFLICT", "message":"..." }` with the appropriate code.
 
-## 7. Programming paradigms
+## 3. Testing and acceptance evidence
 
-| Style | Example | File |
+**The code, test suites and acceptance gates are included. Actual runtime acceptance is not claimed until the following commands pass on your machine or in CI.** The editing environment had no npm registry access and no running PostgreSQL/Docker/k6/Cypress installation. See `VERIFICATION.md` for the precise evidence status.
+
+### Jest (backend)
+
+```sh
+cd backend
+npm run typecheck
+npm run test:smoke
+npm test -- --runInBand
+npm run test:coverage
+npm run test:integration
+```
+
+The coverage command measures all source files under `src/services/`, including untested files, and fails if statements, branches, functions or lines fall below 80%. Open `backend/coverage/lcov-report/index.html`. The integration tests use `TEST_DATABASE_URL` and **wipe the test database**; do not point it at your real/demo database. Use the separate `cutslot_test` database. `docker compose` creates it on first startup; if an older database volume does not have it, run `docker compose exec db psql -U cutslot -d cutslot -c "CREATE DATABASE cutslot_test;"` from the project root.
+
+| Test | Coverage |
+|---|---|
+| `bookingService.test.ts` | Booking workflow, roles, statuses, price and ownership |
+| `bookingStatus.test.ts` | State transition policy |
+| `featureFlags.test.ts` | AUTO_CONFIRM and safe fallback |
+| `adminService.test.ts` | Service/staff/slot administration and password hashing |
+| `serviceCoverage.test.ts` | Edge cases, daily schedule, token errors, racing status changes |
+| `security.test.ts`, `bookingFlow.test.ts`, `admin.test.ts` | HTTP endpoints, errors, permissions and core flow |
+| `doubleBooking.test.ts` | Real PostgreSQL concurrency, slot release, durable outbox and admin operations |
+| `notificationDelivery.test.ts` | WebSocket retry and acknowledgement behavior |
+
+### Cypress browser tests
+
+Start the backend and front end as described above, with `FEATURE_AUTO_CONFIRM=false` and fresh demo data. The browser test creates records and completes the historical fixture; reseed the **demo** database before each full run. Then in a third terminal:
+
+```sh
+cd frontend
+npm run test:e2e
+```
+
+`npm run test:e2e:open` opens the interactive Cypress runner. The scripts fetch pinned Cypress 14.5.0 through npx on first use; the frontend dependency lockfile remains unchanged. On Linux, install Cypress's required OS libraries if prompted. Tests use actual UI and API interactions, including admin creation, customer booking/cancellation, barber confirmation/completion, and offline notification delivery.
+
+### k6 performance (NFR2)
+
+Install Grafana k6 separately (Windows: `winget install k6 --source winget`; or use its official installation instructions). Keep PostgreSQL and the backend running with fresh demo data; run from the project root:
+
+```sh
+k6 run --summary-export=k6-summary.json tests/performance/slots.js
+```
+
+The default workload is 50 constant virtual users for 60 seconds, each searching free future slots with a 200 ms pause between iterations. It uses an authenticated demo customer and an active service. The slot-search-specific threshold is `p(95)<500` milliseconds; it also checks HTTP failures and response shape. It returns non-zero on threshold failure. Configure `BASE_URL`, `TEST_EMAIL`, `TEST_PASSWORD`, or `SERVICE_ID` via environment variables if needed. Save the actual summary, hardware/OS, database size and test conditions for submission. Do not claim a passing result before running it.
+
+### CI and TDD
+
+`.github/workflows/verify.yml` runs type checking, coverage, real PostgreSQL integration tests, the frontend build, Cypress and k6 on pushes/PRs. The workflow uploads verification evidence. This ZIP was provided without a `.git` directory or commit history; no genuine historical TDD sequence can be reconstructed from it. Keep the team's original repository and its historical test-first commits if available. For subsequent work, commit a failing test, then commit the implementation, then refactor with the test passing. See `VERIFICATION.md` for the exact remaining evidence obligations. Do not fabricate old commits or reports.
+
+## 4. Architecture
+
+```text
+React SPA (customer / staff / admin)
+        | REST/JSON + Bearer JWT
+Express controllers + authentication + validation
+        | service calls
+BookingService / CatalogService / AuthService / AdminService
+        | repository interfaces (dependency inversion)
+PostgreSQL repositories -> PostgreSQL
+        | booking transaction + notification outbox
+Observer event bus -> WebSocket retry worker -> React notification hook
+```
+
+A single backend deployable; the SPA is separate development tooling, not a microservice. Controllers have no SQL, services hold business policy, repositories handle persistence/transactions. `src/domain/bookingStatus.ts` supplies a State-style transition policy (`TransitionState`), selected by current booking status. `InProcessEventBus` is Observer; repositories implement Repository and constructor injection supports dependency inversion. Imperative code sequences the transaction and workflow; SQL, validation schemas and React UI use declarative style.
+
+### API routes
+
+The five originally specified routes are retained with their request/response semantics. Admin management and schedule filtering are additive.
+
+| Method and path | Role | Purpose |
 |---|---|---|
-| Declarative | Status rules as a lookup table instead of if/else | `domain/bookingStatus.ts` |
-| Declarative | Request shapes as zod schemas | `middleware/validation.ts` |
-| Declarative | "Free slots" as one SQL query with `NOT EXISTS` | `repositories/pg/pgSlotRepository.ts` |
-| Declarative | `filter` / `map` / `flatMap` pipelines; React components | `db/seed.ts`, `frontend/src/components` |
-| Imperative | Transaction steps in order: BEGIN, lock, INSERT, COMMIT or ROLLBACK | `repositories/pg/pgBookingRepository.ts` |
-| Imperative | Step-by-step checks before a booking is created | `services/bookingService.ts` (`create`) |
+| POST `/auth/login` | Public | Authenticate |
+| GET `/services` | Authenticated | Active menu (admin sees all) |
+| GET `/services/:id/slots` | Authenticated | Free future slots; inactive/missing service returns 404 |
+| POST `/bookings` | Customer | Reserve slot, PENDING or CONFIRMED |
+| GET `/bookings` | Authenticated | Role-scoped bookings; optional `from`/`to` ISO date-time range for one local day |
+| GET `/bookings/:id` | Owner, assigned barber, admin | Booking details |
+| PATCH `/bookings/:id/cancel` | Owner | Cancel and return `slotReleased:true` |
+| PATCH `/bookings/:id/confirm` | Assigned barber, admin | Confirm |
+| PATCH `/bookings/:id/complete` | Assigned barber, admin | Complete after appointment starts |
+| PATCH `/services/:id` | Admin | Toggle `active` |
+| POST `/admin/services` | Admin | Create service |
+| PUT `/admin/services/:id` | Admin | Edit service name/duration/price/active |
+| GET `/admin/staff` | Admin | List staff (no hashes) |
+| POST `/admin/staff` | Admin | Create bcrypt-hashed barber login |
+| PUT `/admin/staff/:id` | Admin | Edit staff, optional new password, activation |
+| GET `/admin/slots` | Admin | List availability, including history flag |
+| POST `/admin/slots` | Admin | Create future slot |
+| PUT `/admin/slots/:id` | Admin | Edit unused future slot |
+| DELETE `/admin/slots/:id` | Admin | Delete unused slot |
 
-## 8. Notifications: duplicates and failures
+Service input: `{name,durationMinutes,basePrice,active}`. Staff input: `{name,email,password,active}` (password required only for creation). Slot input: `{serviceId,assignedStaffId,startsAt,active}` with ISO timestamp. Passwords are never returned by API routes.
 
-Every status change publishes a `booking.status_changed` event with a unique `eventId`.
+## 5. Business rules and notifications
 
-- **Delivered twice:** the browser remembers the `eventId`s it has seen and ignores a repeat (`useNotifications.ts`).
-- **Delivery fails or the user is offline:** the failure is logged and the booking stays saved. Notifications run after the database commit, so they can never undo a booking. The user sees the correct status the next time the page loads, because the database is the source of truth.
+- BR1: Partial unique index + slot row lock + transaction prevent simultaneous active bookings. Cancellation releases the slot. Staff/slot availability and current service price are checked again inside the transaction, protecting against concurrent administrative changes.
+- BR2: Only active services with active slots and active barbers are offered/bookable.
+- BR3: `PENDING -> CONFIRMED -> COMPLETED`, or PENDING/CONFIRMED -> CANCELLED. Final statuses cannot transition. Atomic compare-and-update protects concurrent state changes.
+- BR4: Customer owns and may cancel only their own future booking.
+- BR5: Assigned staff or admin confirms/completes. Staff schedule has a daily filter.
+- BR6: Past slots cannot be booked. Original booking price is stored independently of subsequent service edits.
 
-## 9. Known gaps (planned for Milestone 3)
+Every status change inserts one unique `booking.status_changed` event into a transactional PostgreSQL outbox with separate customer and barber deliveries. After commit, Observer wakes the WebSocket worker. The worker polls every second, retries unacknowledged deliveries with exponential backoff capped at 60 seconds, logs offline and failed deliveries, and persists the queue across backend restarts. On reconnection it makes queued events due immediately. The client deduplicates unique IDs during the session (including tab refreshes when sessionStorage is available), acknowledges all valid events (including repeated IDs), and refreshes the database-derived view. The server verifies JWT and active account before delivering or acknowledging; another user cannot acknowledge a recipient's event. Delivery failure never rolls back a committed booking. This is at-least-once delivery with per-user acknowledgement, not a guarantee of exactly-once network delivery or a permanent notification inbox.
 
-- Failed notifications are logged but not retried yet. Milestone 1 promised retry.
-- Admin can activate/deactivate services. Creating staff accounts and slots is done by the seed script, not in the UI.
-- No sign-up screen; accounts come from the seed.
-- Performance target (NFR2, k6), Cypress end-to-end tests and the coverage report are not included yet.
-- The front end does not reconnect the WebSocket if the backend restarts; refresh the page.
+## 6. Attribution
 
-One clarification to Milestone 1: the data model said `slotId` is unique on bookings. It is unique
-**among active bookings only** (a partial unique index), otherwise a cancelled booking could never
-release its slot as FR4 requires.
-
-## 10. Attribution
-
-The course policy requires generated code to be cited. The initial version of this codebase was
-generated with an AI assistant (Claude, Anthropic) from the team's Milestone 1 design, then reviewed,
-run and tested by the team. Libraries used: Express, pg, bcryptjs, jsonwebtoken, zod, ws, React, Vite, Jest, supertest.
-
+Original project generated with assistance from Claude (Anthropic), as recorded in the supplied project README. This revision was produced with assistance from ChatGPT (OpenAI), using the supplied Milestone 1 requirements and original source. Review, run and understand the code before submission. Follow your course's AI attribution policy.
