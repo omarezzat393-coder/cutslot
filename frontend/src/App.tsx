@@ -28,7 +28,7 @@ function saveSession(session: Session | null): void {
 
 function Dashboard({ session, onLogout }: { session: Session; onLogout: () => void }) {
   // Each new live event increases receivedCount, which makes the dashboards reload their data.
-  const { events, receivedCount } = useNotifications(session.token);
+  const { events, receivedCount } = useNotifications(session.token, session.userId);
 
   return (
     <>
@@ -44,6 +44,11 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
         </div>
       </header>
       <main>
+        <section className="welcome-panel">
+          <p className="eyebrow">THE ART OF THE PERFECT CUT</p>
+          <h2>{session.role === 'CUSTOMER' ? 'Your next great look starts here.' : session.role === 'ADMIN' ? 'The shop, at a glance.' : 'Your chair. Your craft. Your schedule.'}</h2>
+          <p className="welcome-copy">{session.role === 'CUSTOMER' ? 'Choose your service, find your time, and leave the details to us.' : 'Welcome to your CutSlot workspace. Keep every appointment running smoothly.'}</p>
+        </section>
         <NotificationList events={events} />
         {session.role === 'CUSTOMER' ? (
           <CustomerDashboard token={session.token} refreshKey={receivedCount} />
@@ -67,7 +72,8 @@ export function App() {
     return (
       <main className="centered">
         <h1>CutSlot</h1>
-        <p className="muted">Barbershop booking</p>
+        <p className="muted">THE ART OF THE PERFECT CUT</p>
+        <p className="login-intro">A considered cut. A sharper you. Book your chair at the barbershop.</p>
         <LoginForm onLogin={updateSession} />
       </main>
     );

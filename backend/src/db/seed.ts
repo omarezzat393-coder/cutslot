@@ -72,6 +72,12 @@ export async function seed(pool: Pool): Promise<void> {
       );
     }
   }
+  // Historical confirmed visit for the demo and browser completion test. This is fixture data,
+  // not a public API bypass: customers still cannot create bookings in the past.
+  const past = new Date(Date.now()-24*3600000);
+  const historical = await pool.query('INSERT INTO availability_slots(service_id,starts_at,assigned_staff_id) VALUES($1,$2,$3) RETURNING id',[serviceIds[0],past,barberIds[0]]);
+  await pool.query("INSERT INTO bookings(user_id,service_id,slot_id,starts_at,status,price,created_at) VALUES($1,$2,$3,$4,'CONFIRMED',25,$5)",[userIds['sara@cutslot.test'],serviceIds[0],historical.rows[0].id,past,new Date(past.getTime()-24*3600000)]);
+
 }
 
 async function main(): Promise<void> {

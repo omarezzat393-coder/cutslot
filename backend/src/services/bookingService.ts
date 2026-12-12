@@ -26,6 +26,7 @@ export class BookingService {
   ) {}
 
   async create(customer: AuthUser, input: CreateBookingInput): Promise<Booking> {
+    if (customer.role !== 'CUSTOMER') throw new ForbiddenError();
     const service = await this.services.findById(input.serviceId);
     if (!service) throw new NotFoundError('Service not found.');
 
@@ -70,13 +71,14 @@ export class BookingService {
   }
 
   /** Each role gets its own view of the bookings. */
-  listFor(user: AuthUser): Promise<Booking[]> {
+  async listFor(user: AuthUser, range?: { from: Date; to: Date }): Promise<Booking[]> {
     const listByRole = {
       CUSTOMER: () => this.bookings.findByCustomer(user.id),
       STAFF: () => this.bookings.findByStaff(user.id),
       ADMIN: () => this.bookings.findAll(),
     };
-    return listByRole[user.role]();
+    const bookings = await listByRole[user.role]();
+    return range ? bookings.filter(b => b.startsAt >= range.from && b.startsAt < range.to) : bookings;
   }
 
   async cancel(user: AuthUser, bookingId: number): Promise<Booking> {
@@ -103,6 +105,7 @@ export class BookingService {
     if (!canConfirmOrComplete(user, booking)) {
       throw new ForbiddenError('Only the assigned barber or an admin can update this booking.');
     }
+    if (to === 'COMPLETED' && booking.startsAt > this.now()) throw new ConflictError('The appointment has not started yet.');
     return this.changeStatus(booking, to);
   }
 

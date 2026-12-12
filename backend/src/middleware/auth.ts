@@ -14,13 +14,14 @@ declare global {
 const BEARER_PREFIX = 'Bearer ';
 
 /** 401 gate: every protected route needs a valid "Authorization: Bearer <token>" header. */
-export function authenticate(tokens: TokenService): RequestHandler {
-  return (req, _res, next) => {
+export function authenticate(tokens: TokenService, isActiveUser?: (user: AuthUser) => Promise<boolean>): RequestHandler {
+  return async (req, _res, next) => {
     const header = req.header('Authorization');
     if (!header || !header.startsWith(BEARER_PREFIX)) {
       throw new UnauthorizedError();
     }
     req.user = tokens.verify(header.slice(BEARER_PREFIX.length));
+    if (isActiveUser && !await isActiveUser(req.user)) throw new UnauthorizedError('Account is inactive.');
     next();
   };
 }

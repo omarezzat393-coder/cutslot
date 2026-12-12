@@ -1,4 +1,7 @@
 import express, { Express } from 'express';
+import { AdminService } from './services/adminService';
+import { adminController } from './controllers/adminController';
+import { AuthUser } from './domain/types';
 import { authController } from './controllers/authController';
 import { bookingController } from './controllers/bookingController';
 import { serviceController } from './controllers/serviceController';
@@ -14,6 +17,8 @@ export interface AppDependencies {
   tokenService: TokenService;
   catalogService: CatalogService;
   bookingService: BookingService;
+  adminService?: AdminService;
+  isActiveUser?: (user: AuthUser) => Promise<boolean>;
 }
 
 /**
@@ -32,7 +37,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use('/auth', authController(deps.authService));
 
   // Protected: a valid token is required for everything below
-  const requireLogin = authenticate(deps.tokenService);
+  const requireLogin = authenticate(deps.tokenService, deps.isActiveUser);
+  if (deps.adminService) app.use('/admin', requireLogin, adminController(deps.adminService));
   app.use('/services', requireLogin, serviceController(deps.catalogService));
   app.use('/bookings', requireLogin, bookingController(deps.bookingService));
 

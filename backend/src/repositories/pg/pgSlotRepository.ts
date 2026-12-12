@@ -21,7 +21,7 @@ export class PgSlotRepository implements SlotRepository {
   constructor(private readonly pool: Pool) {}
 
   async findById(id: number): Promise<Slot | null> {
-    const result = await this.pool.query(`${SELECT_SLOT} WHERE sl.id = $1`, [id]);
+    const result = await this.pool.query(`${SELECT_SLOT} WHERE sl.id = $1 AND sl.active AND staff.active AND staff.role = 'STAFF'`, [id]);
     return result.rows[0] ? toSlot(result.rows[0]) : null;
   }
 
@@ -29,7 +29,7 @@ export class PgSlotRepository implements SlotRepository {
     // Declarative: we describe WHICH slots we want and let the database work out how.
     const result = await this.pool.query(
       `${SELECT_SLOT}
-       WHERE sl.service_id = $1
+       WHERE sl.service_id = $1 AND sl.active AND staff.active AND staff.role = 'STAFF'
          AND sl.starts_at > $2
          AND NOT EXISTS (
            SELECT 1 FROM bookings b

@@ -10,7 +10,9 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "test": "jest",
-    "test:integration": "jest --config jest.integration.config.js --runInBand"
+    "test:integration": "jest --config jest.integration.config.js --runInBand",
+    "test:coverage": "jest --coverage --runInBand",
+    "test:smoke": "tsx tests/smoke.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

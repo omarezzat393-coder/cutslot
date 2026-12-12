@@ -41,3 +41,9 @@ export interface BookingEvent {
   serviceName: string;
   startsAt: string;
 }
+
+export interface StaffAccount { id: number; name: string; email: string; active: boolean }
+export interface ManagedSlot extends Slot { serviceId: number; assignedStaffId: number; serviceName: string; active: boolean; hasBookings: boolean }
+export type ServiceInput = Omit<Service, 'id'>;
+export type StaffInput = Omit<StaffAccount, 'id'> & { password?: string };
+export type SlotInput = Pick<ManagedSlot, 'serviceId' | 'assignedStaffId' | 'startsAt' | 'active'>;

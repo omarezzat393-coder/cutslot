@@ -86,7 +86,7 @@ export function CustomerDashboard({ token, refreshKey }: Props) {
           bookings={bookings.data}
           emptyMessage="You have no bookings yet."
           renderActions={(booking) =>
-            CANCELLABLE.includes(booking.status) && (
+            CANCELLABLE.includes(booking.status) && new Date(booking.startsAt) > new Date() && (
               <button className="secondary" onClick={() => cancel(booking)}>
                 Cancel
               </button>

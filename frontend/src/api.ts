@@ -1,4 +1,4 @@
-import { Booking, Service, Session, Slot } from './types';
+import { Booking, Service, Session, Slot, StaffAccount, ManagedSlot, ServiceInput, StaffInput, SlotInput } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -39,8 +39,18 @@ export const api = {
   setServiceActive: (token: string, serviceId: number, active: boolean) =>
     request<Service>('PATCH', `/services/${serviceId}`, token, { active }),
 
-  listBookings: (token: string) =>
-    request<{ bookings: Booking[] }>('GET', '/bookings', token).then((data) => data.bookings),
+  listBookings: (token: string, range?: { from: string; to: string }) =>
+    request<{ bookings: Booking[] }>('GET', '/bookings' + (range ? '?' + new URLSearchParams(range).toString() : ''), token).then((data) => data.bookings),
+
+  saveService: (token: string, id: number | null, data: ServiceInput) =>
+    request<Service>(id === null ? 'POST' : 'PUT', '/admin/services' + (id === null ? '' : `/${id}`), token, data),
+  listStaff: (token: string) => request<{staff: StaffAccount[]}>('GET','/admin/staff',token).then(d => d.staff),
+  saveStaff: (token: string, id: number | null, data: StaffInput) =>
+    request<StaffAccount>(id === null ? 'POST' : 'PUT','/admin/staff' + (id === null ? '' : `/${id}`),token,data),
+  listManagedSlots: (token: string) => request<{slots: ManagedSlot[]}>('GET','/admin/slots',token).then(d => d.slots),
+  saveSlot: (token: string,id: number | null,data: SlotInput) =>
+    request<ManagedSlot>(id === null ? 'POST' : 'PUT','/admin/slots' + (id === null ? '' : `/${id}`),token,data),
+  deleteSlot: (token: string,id: number) => request<void>('DELETE',`/admin/slots/${id}`,token),
 
   createBooking: (token: string, serviceId: number, slotId: number) =>
     request<Booking>('POST', '/bookings', token, { serviceId, slotId }),

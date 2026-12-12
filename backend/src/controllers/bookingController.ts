@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { z } from 'zod';
+import { ValidationError } from '../domain/errors';
 import { currentUser, requireRole } from '../middleware/auth';
 import { createBookingSchema, parse, parseId } from '../middleware/validation';
 import { BookingService } from '../services/bookingService';
@@ -12,7 +14,12 @@ export function bookingController(bookings: BookingService): Router {
   });
 
   router.get('/', async (req, res) => {
-    res.json({ bookings: await bookings.listFor(currentUser(req)) });
+    const { from, to } = req.query;
+    if (from === undefined && to === undefined) { res.json({ bookings: await bookings.listFor(currentUser(req)) }); return; }
+    const range = parse(z.object({from:z.string().datetime({offset:true}),to:z.string().datetime({offset:true})}),{from,to});
+    const start = new Date(range.from), end = new Date(range.to);
+    if (start >= end || end.getTime()-start.getTime()>26*3600000) throw new ValidationError('Select a single day.');
+    res.json({ bookings: await bookings.listFor(currentUser(req), {from:start,to:end}) });
   });
 
   router.get('/:id', async (req, res) => {
